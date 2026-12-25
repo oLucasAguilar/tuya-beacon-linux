@@ -4,15 +4,15 @@ The DP map below is the one tested on a Tuya "dj" light (product heflj0rj).
 Other models may use other DP numbers: run `tuya-beacon sniff` while using the
 phone app to see what it sends, and change DP_* here.
 
-One lamp is supported today, named "lamp". Everything that belongs to a lamp
-(keys, capture, state) lives in lamps/<name>/ and every function takes the name,
-so a second lamp needs only the interface (CLI, lampd, menu) to pass another one.
-The sequence counter is shared: the lamp only checks that it grows per source.
+Several lamps are supported, each by a name (default "lamp"). Everything that
+belongs to a lamp (keys, capture, state) lives in lamps/<name>/. The sequence
+counter is shared: the lamp only checks that it grows per source.
 """
 import contextlib
 import json
 import os
 import pwd
+import re
 from pathlib import Path
 
 from . import p2
@@ -27,13 +27,37 @@ DP_COLOUR = 11    # raw: H (2 bytes, 0..359), S, V (0..100)
 SRC = bytes.fromhex("8001")   # our own source address, separate from the phone app
 COLOURS = {"red": 0, "orange": 30, "yellow": 60, "green": 120,
            "cyan": 180, "blue": 240, "purple": 270, "pink": 330}
-USAGE = "on | off | bright 1-100 | temp 0-100 | white [1-100] | color <name|hue 0-359>"
+COMMANDS = ("on", "off", "bright", "temp", "white", "color")
+USAGE = "[name] on | off | bright 1-100 | temp 0-100 | white [1-100] | color <name|hue 0-359>"
 DEFAULT_LAMP = "lamp"
+# A lamp name becomes a directory name, so keep it to one safe word and avoid
+# words that already mean a command on the command line.
+RESERVED_NAMES = frozenset(COMMANDS + ("capture", "login", "derive", "sniff", "help"))
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+
+
+def validate_name(name):
+    """Reject names that are not a short safe word or that clash with commands."""
+    if (not isinstance(name, str) or not NAME_RE.match(name) or name.isdigit()
+            or name.lower() in RESERVED_NAMES):
+        raise ValueError(f"invalid lamp name {name!r}: use 1-32 letters, digits, '-' or '_', "
+                         "not a command word, not all digits")
+    return name
 
 
 def lamp_file(kind, name=DEFAULT_LAMP):
     """Config path of one lamp's file: keys, capture, localkey or state."""
+    validate_name(name)
     return f"lamps/{name}/{kind}.json"
+
+
+def lamp_exists(name):
+    """True if this lamp already has a folder in the config (e.g. a capture)."""
+    try:
+        validate_name(name)
+    except ValueError:
+        return False
+    return (config_dir() / "lamps" / name).is_dir()
 
 
 def config_dir() -> Path:
@@ -97,7 +121,9 @@ def write_json(name, data, private=False):
 def load_keys(name=DEFAULT_LAMP):
     keys = read_json(lamp_file("keys", name))
     if not keys:
-        raise SystemExit("no keys yet: run `tuya-beacon capture` and `tuya-beacon derive` first")
+        suffix = "" if name == DEFAULT_LAMP else f" {name}"
+        raise SystemExit("no keys yet: run `tuya-beacon capture"
+                         f"{suffix}` and `tuya-beacon derive{suffix}` first")
     return (p2.key_from_string(keys["localkey"]), bytes.fromhex(keys["beaconkey"]),
             bytes.fromhex(keys["dst"]))
 
@@ -154,6 +180,27 @@ def payloads(cmd, arg, state):
     raise ValueError(f"unknown command {cmd!r}. Use: {USAGE}")
 
 
+def parse_command(args):
+    """Split ``[name] <command> [arg]`` into ``(name, command, arg)``."""
+    if not args:
+        raise ValueError(f"empty command. Use: {USAGE}")
+    if args[0] in COMMANDS:
+        name, rest = DEFAULT_LAMP, args
+    else:
+        validate_name(args[0])
+        name, rest = args[0], args[1:]
+        if not rest:
+            raise ValueError(f"missing command for lamp {name!r}. Use: {USAGE}")
+    cmd = rest[0]
+    if cmd not in COMMANDS:
+        raise ValueError(f"unknown command {cmd!r}. Use: {USAGE}")
+    if len(rest) > 2:
+        raise ValueError(f"too many arguments. Use: {USAGE}")
+    if cmd in ("on", "off") and len(rest) > 1:
+        raise ValueError(f"{cmd} takes no argument. Use: {USAGE}")
+    return name, cmd, rest[1] if len(rest) > 1 else None
+
+
 def run(cmd, arg=None, radio=None, name=DEFAULT_LAMP):
     local_key, beacon_key, dst = load_keys(name)
     state = read_json(lamp_file("state", name), {"on": True, "mode": "white", "bright": 100, "hue": 0, "temp": 50})
@@ -164,3 +211,9 @@ def run(cmd, arg=None, radio=None, name=DEFAULT_LAMP):
     (radio or Radio()).advertise(ads)
     write_json(lamp_file("state", name), state)
     return state
+
+
+def run_args(args, radio=None):
+    """Run a command line such as ["kitchen", "bright", "40"]."""
+    name, cmd, arg = parse_command(args)
+    return run(cmd, arg, radio=radio, name=name)

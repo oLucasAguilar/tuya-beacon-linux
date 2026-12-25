@@ -11,6 +11,7 @@ lamp on | off
 lamp bright 30          # 1-100
 lamp temp 80            # white, 0 warm .. 100 cold
 lamp color purple       # red orange yellow green cyan blue purple pink, or a hue 0-359
+lamp kitchen on         # a lamp by name; without a name the lamp is "lamp"
 ```
 
 Or from the top bar, on GNOME:
@@ -21,7 +22,7 @@ Or from the top bar, on GNOME:
 
 - It works in the Tuya or Smart Life app over Bluetooth only (paired without Wi-Fi).
 - `capture` (first install step) hears its OFF and ON. If it hears nothing, see [docs/alternatives.md](docs/alternatives.md).
-- **One lamp** per PC for now ([more lamps](https://github.com/oLucasAguilar/tuya-beacon-linux/issues/1)).
+- **One or more lamps** per PC. Each lamp has a name: `capture kitchen` / `login kitchen` set up the lamp named `kitchen`, and `lamp kitchen on` controls it. Multiple lamps have not been tried with real hardware yet.
 - Tested on one lamp, Ubuntu 24.04, GNOME 46: [docs/limits.md](docs/limits.md).
 
 ## Install
@@ -76,6 +77,18 @@ git clone https://github.com/oLucasAguilar/tuya-beacon-linux && cd tuya-beacon-l
     From now on, `lamp on` works without `sudo`. The menu appears after you log out and back in. How it stays safe: [docs/limits.md](docs/limits.md#by-design).
 
 QR login not working? Get the key on Tuya's developer website: [docs/local-key.md](docs/local-key.md).
+
+### A second lamp
+
+Every lamp has a name; without one it is `lamp`. Set up another lamp the same way, passing its name:
+
+```bash
+sudo bin/tuya-beacon capture kitchen    # turn only the kitchen lamp OFF, then ON
+bin/tuya-beacon login kitchen
+sudo bin/tuya-beacon kitchen on         # direct test; then: lamp kitchen on
+```
+
+After installing, the top-bar menu shows one row per lamp. Each lamp keeps its keys, capture and state in `lamps/<name>/`.
 
 **Prefer Claude to do it?** Paste into Claude Code:
 
