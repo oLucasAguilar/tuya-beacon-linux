@@ -22,8 +22,9 @@
 
 - **Bluetooth range.** Same room worked; through walls was not tested.
 - **One-way.** The lamp never answers. The menu shows the last command sent, not the real state: the wall switch or the app can change the lamp without the menu knowing.
-- **One lamp.** One lamp per setup for now.
-    - Each lamp's files already live apart (`lamps/<name>/`), so a second one is interface work: [issue #1](https://github.com/oLucasAguilar/tuya-beacon-linux/issues/1).
+- **Two lamps untested.** The interface supports any number of lamps (`capture kitchen`, `login kitchen`, `lamp kitchen on`), each with its own files in `lamps/<name>/`; it has only been used with one real lamp.
+    - Lamps paired in the same home are expected to share the beaconKey (deduced from the protocol notes, not tested).
+    - The sequence counter is shared, which the protocol allows.
 - **Root once, and as little as possible.**
     - `install.sh` copies the code to `/opt/tuya-beacon-linux`, owned by root, and runs `lampd` from there with `CAP_NET_RAW` only, limited to the local socket and Bluetooth: it cannot open network sockets.
     - Setup commands run with `sudo` read and write your config as you, so a symlink planted there cannot reach system files.

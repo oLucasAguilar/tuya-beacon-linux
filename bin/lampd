@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Daemon: one command per connection on a unix socket, sent to the lamp.
 
+Commands are `[name] <command> [arg]`; the name defaults to "lamp".
 Runs as a systemd service with CAP_NET_RAW only, so the `lamp` client and
 the GNOME extension never need sudo. No input may take the daemon down.
 """
@@ -20,8 +21,8 @@ def handle(line):
     if not parts:
         return "error: empty command"
     try:
-        lamp.run(parts[0], parts[1] if len(parts) > 1 else None)
-        return "ok " + " ".join(parts[:2])
+        lamp.run_args(parts)
+        return "ok " + " ".join(parts)
     except (Exception, SystemExit) as error:   # one bad command must not stop the daemon
         return f"error: {error}"
 

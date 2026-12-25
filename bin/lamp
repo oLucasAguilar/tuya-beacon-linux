@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unprivileged client: lamp on | off | bright 50 | temp 50 | white 80 | color purple"""
+"""Unprivileged client: lamp [name] on | off | bright 50 | temp 50 | white 80 | color purple"""
 import os
 import socket
 import sys

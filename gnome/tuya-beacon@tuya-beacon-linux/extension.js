@@ -9,7 +9,8 @@ import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const LAMP = GLib.find_program_in_path('lamp') ?? GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'lamp']);
-const STATE_FILE = GLib.build_filenamev([GLib.get_user_config_dir(), 'tuya-beacon-linux', 'lamps', 'lamp', 'state.json']);
+const LAMPS_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'tuya-beacon-linux', 'lamps']);
+const DEFAULT_LAMP = 'lamp';
 const DEBOUNCE_MS = 300;
 
 const PRESETS = [
@@ -18,18 +19,44 @@ const PRESETS = [
     ['purple', '#9b4dff'], ['pink', '#ff4fa3'],
 ];
 
-function lamp(...args) {
+function configuredLamps() {
+    const names = [];
     try {
-        Gio.Subprocess.new([LAMP, ...args],
+        const dir = Gio.File.new_for_path(LAMPS_DIR);
+        const list = dir.enumerate_children('standard::name,standard::type',
+            Gio.FileQueryInfoFlags.NONE, null);
+        let info;
+        while ((info = list.next_file(null)) !== null) {
+            if (info.get_file_type() !== Gio.FileType.DIRECTORY)
+                continue;
+            const name = info.get_name();
+            const keys = GLib.build_filenamev([LAMPS_DIR, name, 'keys.json']);
+            if (Gio.File.new_for_path(keys).query_exists(null))
+                names.push(name);
+        }
+        list.close(null);
+    } catch (e) {
+        // no lamps configured yet
+    }
+    names.sort();
+    return names.length ? names : [DEFAULT_LAMP];
+}
+
+function lamp(name, ...args) {
+    try {
+        // No name means the default "lamp", so single-lamp setups send the same as before.
+        const argv = name === DEFAULT_LAMP ? args : [name, ...args];
+        Gio.Subprocess.new([LAMP, ...argv],
             Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
     } catch (e) {
         logError(e, 'tuya-beacon');
     }
 }
 
-function readState() {
+function readState(name) {
     try {
-        const [ok, bytes] = Gio.File.new_for_path(STATE_FILE).load_contents(null);
+        const path = GLib.build_filenamev([LAMPS_DIR, name, 'state.json']);
+        const [ok, bytes] = Gio.File.new_for_path(path).load_contents(null);
         if (ok)
             return JSON.parse(new TextDecoder().decode(bytes));
     } catch (e) {
@@ -42,72 +69,92 @@ const LampIndicator = GObject.registerClass(
 class LampIndicator extends PanelMenu.Button {
     _init() {
         super._init(0.5, 'Tuya Beacon lamp');
-        this._mode = 'white';
         this._syncing = false;
+        this._lamps = [];
         this.add_child(new St.Icon({
             icon_name: 'display-brightness-symbolic',
             style_class: 'system-status-icon',
         }));
 
-        this._sw = new PopupMenu.PopupSwitchMenuItem('Lamp', true);
-        this._sw.connect('toggled', (_i, state) => lamp(state ? 'on' : 'off'));
-        this.menu.addMenuItem(this._sw);
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const names = configuredLamps();
+        for (const name of names) {
+            if (names.length === 1) {
+                this._addLamp(name, this.menu, 'Lamp');
+            } else {
+                // One submenu per lamp, each with its own controls.
+                const sub = new PopupMenu.PopupSubMenuMenuItem(name);
+                this.menu.addMenuItem(sub);
+                this._addLamp(name, sub.menu, 'On');
+            }
+        }
 
-        this._bright = this._makeSlider('Brightness', 1.0, pct => lamp('bright', String(pct)));
-        this._temp = this._makeSlider('White', 0.5, pct => {
-            this._setMode('white');
-            lamp('temp', String(pct));
+        // on open, read the last state each daemon saved and move the controls to it
+        this.menu.connect('open-state-changed', (_m, open) => {
+            if (open)
+                this._syncFromState();
         });
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+    }
+
+    _addLamp(name, menu, switchLabel) {
+        const entry = {name, mode: 'white'};
+        entry.sw = new PopupMenu.PopupSwitchMenuItem(switchLabel, true);
+        entry.sw.connect('toggled', (_i, state) => lamp(name, state ? 'on' : 'off'));
+        menu.addMenuItem(entry.sw);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        entry.bright = this._makeSlider(menu, 'Brightness', 1.0,
+            pct => lamp(name, 'bright', String(pct)));
+        entry.temp = this._makeSlider(menu, 'White', 0.5, pct => {
+            this._setMode(entry, 'white');
+            lamp(name, 'temp', String(pct));
+        });
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         const row = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
         const box = new St.BoxLayout({x_expand: true, style: 'spacing: 10px; padding: 4px 6px;'});
         for (const [cmd, hex] of PRESETS) {
             const b = new St.Button({style_class: 'lamp-swatch', style: `background-color: ${hex};`, can_focus: true});
             b.connect('clicked', () => {
-                this._setMode('color');
-                lamp('color', cmd);
+                this._setMode(entry, 'color');
+                lamp(name, 'color', cmd);
                 return false;
             });
             box.add_child(b);
         }
         row.add_child(box);
-        this.menu.addMenuItem(row);
+        menu.addMenuItem(row);
 
-        // on open, read the last state the daemon saved and move the controls to it
-        this.menu.connect('open-state-changed', (_m, open) => {
-            if (open)
-                this._syncFromState();
-        });
-        this._setMode('white');
+        this._lamps.push(entry);
+        this._setMode(entry, 'white');
     }
 
     _syncFromState() {
-        const s = readState();
-        if (!s)
-            return;
         this._syncing = true;
         try {
-            if (typeof s.bright === 'number')
-                this._bright.slider.value = Math.max(0, Math.min(1, s.bright / 100));
-            if (typeof s.temp === 'number')
-                this._temp.slider.value = Math.max(0, Math.min(1, s.temp / 100));
-            if (typeof s.on === 'boolean')
-                this._sw.setToggleState(s.on);
-            this._setMode(s.mode === 'color' ? 'color' : 'white');
+            for (const entry of this._lamps) {
+                const s = readState(entry.name);
+                if (!s)
+                    continue;
+                if (typeof s.bright === 'number')
+                    entry.bright.slider.value = Math.max(0, Math.min(1, s.bright / 100));
+                if (typeof s.temp === 'number')
+                    entry.temp.slider.value = Math.max(0, Math.min(1, s.temp / 100));
+                if (typeof s.on === 'boolean')
+                    entry.sw.setToggleState(s.on);
+                this._setMode(entry, s.mode === 'color' ? 'color' : 'white');
+            }
         } finally {
             this._syncing = false;
         }
     }
 
-    _setMode(mode) {
-        this._mode = mode;
-        if (this._temp)
-            this._temp.item.opacity = (mode === 'color') ? 80 : 255;
+    _setMode(entry, mode) {
+        entry.mode = mode;
+        if (entry.temp)
+            entry.temp.item.opacity = (mode === 'color') ? 80 : 255;
     }
 
-    _makeSlider(label, initial, onChange) {
+    _makeSlider(menu, label, initial, onChange) {
         const item = new PopupMenu.PopupBaseMenuItem({activate: false});
         item.add_child(new St.Label({text: label, style: 'min-width: 80px;'}));
         const slider = new Slider(initial);
@@ -129,7 +176,7 @@ class LampIndicator extends PanelMenu.Button {
         });
         item.add_child(slider);
         item.add_child(val);
-        this.menu.addMenuItem(item);
+        menu.addMenuItem(item);
         return {item, slider, val};
     }
 });

@@ -87,6 +87,7 @@ Ask once: "Do you use GNOME and want a lamp menu in the top bar?"
 Tell them:
 
 - the commands: `lamp on | off | bright N | temp N | white [N] | color <name|hue>`
+- a second lamp has a name: `sudo bin/tuya-beacon capture <name>` (switch only that lamp), `bin/tuya-beacon login <name>`, then `lamp <name> on`
 - re-pairing the lamp in the app means repeating steps 2 and 3
 - wrong brightness or colour on their model: `docs/limits.md`, "Different lamp?"
 
