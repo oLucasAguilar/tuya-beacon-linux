@@ -3,7 +3,7 @@
 Only if `tuya-beacon login` does not work for you.
 
 - This reads the same key (the 16-character localKey) through a free Tuya developer account.
-- At the end you run `bin/tuya-beacon derive <localKey>`, after `capture`.
+- At the end you run `bin/tuya-beacon derive <localKey>`, after `capture`. For a named lamp: `derive <name> <localKey>`.
 - The portal's menus change over time. Names below are from November 2026.
 
 1. Sign up at https://platform.tuya.com (the old iot.tuya.com may not load).
