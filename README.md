@@ -98,6 +98,16 @@ Install tuya-beacon-linux following https://github.com/oLucasAguilar/tuya-beacon
 
 It runs the steps and tells you when it is your turn (the phone, `sudo`).
 
+## Uninstall
+
+From the cloned folder (deleted it? clone again):
+
+```bash
+sudo ./install.sh --remove
+```
+
+The lamp's keys stay, so installing again needs no new setup. To erase them too, delete `~/.config/tuya-beacon-linux` and `~/.cache/tuya-beacon-linux`.
+
 ## Just the code
 
 Building your own interface? Two small files do the work:
