@@ -184,9 +184,10 @@ class LampIndicator extends PanelMenu.Button {
                 return;                       // syncing: update the label only, do not send
             if (tid)
                 GLib.source_remove(tid);
+            const pct = Math.max(1, Math.round(slider.value * 100));   // now: reopening the menu moves the slider
             tid = GLib.timeout_add(GLib.PRIORITY_DEFAULT, DEBOUNCE_MS, () => {
                 tid = 0;
-                onChange(Math.max(1, Math.round(slider.value * 100)));
+                onChange(pct);
                 return GLib.SOURCE_REMOVE;
             });
         });
