@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -183,6 +184,25 @@ class SetupCliTest(ConfigHome):
         self.tuya_beacon.main(["derive", "kitchen", LOCAL_KEY.decode()])
         self.assertEqual(lamp.load_keys("kitchen"), (LOCAL_KEY, BEACON_KEY, DST))
         self.assertFalse((Path(self.folder.name) / "lamps" / "lamp" / "keys.json").exists())
+
+    def test_capture_does_not_mix_two_lamps(self):
+        bedroom, kitchen = captured_ads(), captured_ads(bytes.fromhex("0003"))
+        FakeRadio.frames = [bedroom[0], kitchen[1]]
+        with self.assertRaises(SystemExit):
+            self.tuya_beacon.main(["capture", "kitchen"])
+        FakeRadio.frames = [bedroom[0], *kitchen]
+        self.tuya_beacon.main(["capture", "kitchen"])
+        self.assertEqual(lamp.read_json(lamp.lamp_file("capture", "kitchen"))["on"][6:10], "0003")
+
+    def test_capture_warns_about_a_lamp_that_already_has_a_name(self):
+        lamp.write_json(lamp.lamp_file("keys", "bedroom"), key_files(bytes.fromhex("0002")), private=True)
+        backup = Path(self.folder.name) / "lamps" / "bedroom.bak"   # a copied folder is not a lamp
+        shutil.copytree(backup.with_name("bedroom"), backup)
+        for name, node, warned in (("kitchen", "0002", True), ("kitchen", "0003", False), ("bedroom", "0002", False)):
+            FakeRadio.frames = captured_ads(bytes.fromhex(node))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.tuya_beacon.main(["capture", name])
+            self.assertEqual("Warning" in out.getvalue(), warned, (name, node))
 
     def test_name_and_seconds_reach_each_command(self):
         with mock.patch.object(self.tuya_beacon, "capture") as capture, \

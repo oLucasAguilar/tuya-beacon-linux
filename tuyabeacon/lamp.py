@@ -56,6 +56,17 @@ def name_suffix(name):
     return "" if name == DEFAULT_LAMP else f" {name}"
 
 
+def lamp_at_node(node, besides):
+    """The name of another configured lamp with this node address (hex), or None."""
+    folder = config_dir() / "lamps"
+    with as_real_user():
+        names = sorted(path.parent.name for path in folder.glob("*/keys.json"))
+    for name in names:
+        if name != besides and lamp_exists(name) and (read_json(lamp_file("keys", name)) or {}).get("dst") == node:
+            return name
+    return None
+
+
 def lamp_exists(name):
     """True if this lamp already has a folder in the config (e.g. a capture)."""
     try:

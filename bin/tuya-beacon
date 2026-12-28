@@ -80,7 +80,7 @@ def parse_derive(args):
 
 def capture(name, seconds):
     lamp.validate_name(name)
-    found = {}
+    found, heard = {}, {}
     if name == lamp.DEFAULT_LAMP:
         print(f"Listening for {seconds}s. In the phone app, turn the lamp OFF, then ON.", flush=True)
     else:
@@ -90,14 +90,19 @@ def capture(name, seconds):
         if not frame or frame[0] != 0x0B or frame[7] != p2.SET_DPS:
             continue
         kind = {CRC_ON: "on", CRC_OFF: "off"}.get(frame[8])
+        found = heard.setdefault(frame[3:5], {})   # OFF and ON must come from the same lamp
         if kind and kind not in found:
             found[kind] = frame.hex()
             print(f"  got {kind.upper()} for node {frame[3:5].hex()}", flush=True)
         if len(found) == 2:
             break
     if len(found) < 2:
-        sys.exit("Did not hear both OFF and ON. Keep the phone and the lamp close to this PC and retry.")
+        sys.exit("Did not hear OFF and ON from the same lamp. Keep the phone and the lamp close to this PC and retry.")
     lamp.write_json(lamp.lamp_file("capture", name), found)
+    other = lamp.lamp_at_node(found["on"][6:10], besides=name)
+    if other:   # only a warning: pairing again can hand an old address to another lamp
+        print(f"Warning: this looks like the lamp you named '{other}'. If so, run capture again, "
+              "switching only the new lamp.")
     suffix = lamp.name_suffix(name)
     print(f"Saved. Next, without sudo: {Path(__file__).resolve()} login{suffix}")
 
