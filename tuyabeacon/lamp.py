@@ -38,7 +38,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 
 def validate_name(name):
     """Reject names that are not a short safe word or that clash with commands."""
-    if (not isinstance(name, str) or not NAME_RE.match(name) or name.isdigit()
+    if (not isinstance(name, str) or not NAME_RE.fullmatch(name) or name.isdigit()
             or name.lower() in RESERVED_NAMES):
         raise ValueError(f"invalid lamp name {name!r}: use 1-32 letters, digits, '-' or '_', "
                          "not a command word, not all digits")
@@ -49,6 +49,11 @@ def lamp_file(kind, name=DEFAULT_LAMP):
     """Config path of one lamp's file: keys, capture, localkey or state."""
     validate_name(name)
     return f"lamps/{name}/{kind}.json"
+
+
+def name_suffix(name):
+    """The name as the commands we print need it; empty for the default lamp."""
+    return "" if name == DEFAULT_LAMP else f" {name}"
 
 
 def lamp_exists(name):
@@ -121,7 +126,7 @@ def write_json(name, data, private=False):
 def load_keys(name=DEFAULT_LAMP):
     keys = read_json(lamp_file("keys", name))
     if not keys:
-        suffix = "" if name == DEFAULT_LAMP else f" {name}"
+        suffix = name_suffix(name)
         raise SystemExit("no keys yet: run `tuya-beacon capture"
                          f"{suffix}` and `tuya-beacon derive{suffix}` first")
     return (p2.key_from_string(keys["localkey"]), bytes.fromhex(keys["beaconkey"]),
@@ -187,13 +192,11 @@ def parse_command(args):
     if args[0] in COMMANDS:
         name, rest = DEFAULT_LAMP, args
     else:
-        validate_name(args[0])
         name, rest = args[0], args[1:]
-        if not rest:
-            raise ValueError(f"missing command for lamp {name!r}. Use: {USAGE}")
+        if not rest or rest[0] not in COMMANDS:
+            raise ValueError(f"no known command in {' '.join(args)!r}. Use: {USAGE}")
+        validate_name(name)
     cmd = rest[0]
-    if cmd not in COMMANDS:
-        raise ValueError(f"unknown command {cmd!r}. Use: {USAGE}")
     if len(rest) > 2:
         raise ValueError(f"too many arguments. Use: {USAGE}")
     if cmd in ("on", "off") and len(rest) > 1:

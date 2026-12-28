@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -74,7 +75,7 @@ class NameTest(ConfigHome):
 
     def test_paths_and_command_words_are_rejected(self):
         for bad in ("../outside", "a/b", "..", "", "on", "color", "capture", "login",
-                    "123", "-dash", "white space", "x" * 33, "a\x00b"):
+                    "123", "-dash", "white space", "x" * 33, "a\x00b", "kitchen\n"):
             with self.assertRaises(ValueError, msg=bad):
                 lamp.lamp_file("keys", bad)
 
@@ -95,6 +96,10 @@ class CommandParsingTest(unittest.TestCase):
         self.assertEqual(lamp.parse_command(["white"]), ("lamp", "white", None))
         self.assertEqual(lamp.parse_command(["kitchen", "white", "80"]),
                          ("kitchen", "white", "80"))
+
+    def test_typo_is_quoted_whole(self):
+        with self.assertRaisesRegex(ValueError, "brigth 50"):
+            lamp.parse_command(["brigth", "50"])
 
     def test_bad_command_lines(self):
         for args in ([], ["kitchen"], ["kitchen", "dance"], ["dance"], ["../x", "on"],
@@ -179,6 +184,17 @@ class SetupCliTest(ConfigHome):
         self.assertEqual(lamp.load_keys("kitchen"), (LOCAL_KEY, BEACON_KEY, DST))
         self.assertFalse((Path(self.folder.name) / "lamps" / "lamp" / "keys.json").exists())
 
+    def test_name_and_seconds_reach_each_command(self):
+        with mock.patch.object(self.tuya_beacon, "capture") as capture, \
+                mock.patch.object(self.tuya_beacon, "sniff") as sniff, \
+                mock.patch.object(lamp, "run") as run:
+            self.tuya_beacon.main(["capture", "kitchen", "5"])
+            self.tuya_beacon.main(["sniff", "kitchen", "5"])
+            self.tuya_beacon.main(["kitchen", "bright", "40"])
+        capture.assert_called_once_with("kitchen", 5)
+        sniff.assert_called_once_with("kitchen", 5)
+        run.assert_called_once_with("bright", "40", name="kitchen")
+
     def test_derive_saved_key_and_old_single_key_form(self):
         self.tuya_beacon.main(["capture", "kitchen"])
         lamp.write_json(lamp.lamp_file("localkey", "kitchen"),
@@ -221,7 +237,7 @@ class SetupCliTest(ConfigHome):
         self.assertEqual(saved, {"localkey": "b" * 16})
 
 
-class SetupArgParsingTest(unittest.TestCase):
+class SetupArgParsingTest(ConfigHome):
     def test_timed_args(self):
         module = load_script("tuya-beacon")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -240,6 +256,12 @@ class SetupArgParsingTest(unittest.TestCase):
     def test_login_and_derive_args(self):
         module = load_script("tuya-beacon")
         self.assertEqual(module.parse_login([]), ("lamp", None))
+        for old_form in ("ab12Cde", "1234567"):   # a user code is not taken for a new lamp
+            with self.assertRaises(SystemExit) as stop:
+                module.parse_login([old_form])
+            self.assertIn("capture <name>", str(stop.exception))
+            self.assertIn(f"login lamp {old_form}", str(stop.exception))
+        (Path(self.folder.name) / "lamps" / "kitchen").mkdir(parents=True)
         self.assertEqual(module.parse_login(["kitchen"]), ("kitchen", None))
         self.assertEqual(module.parse_login(["kitchen", "code"]), ("kitchen", "code"))
         with self.assertRaises(SystemExit):

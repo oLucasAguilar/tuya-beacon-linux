@@ -11,6 +11,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 const LAMP = GLib.find_program_in_path('lamp') ?? GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'lamp']);
 const LAMPS_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'tuya-beacon-linux', 'lamps']);
 const DEFAULT_LAMP = 'lamp';
+const LAMP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;   // the shape tuyabeacon/lamp.py accepts
 const DEBOUNCE_MS = 300;
 
 const PRESETS = [
@@ -30,6 +31,8 @@ function configuredLamps() {
             if (info.get_file_type() !== Gio.FileType.DIRECTORY)
                 continue;
             const name = info.get_name();
+            if (!LAMP_NAME.test(name))
+                continue;
             const keys = GLib.build_filenamev([LAMPS_DIR, name, 'keys.json']);
             if (Gio.File.new_for_path(keys).query_exists(null))
                 names.push(name);
@@ -76,7 +79,24 @@ class LampIndicator extends PanelMenu.Button {
             style_class: 'system-status-icon',
         }));
 
+        this._buildMenu();
+
+        // on open, pick up lamps added since, and move the controls to the last state lampd saved
+        this.menu.connect('open-state-changed', (_m, open) => {
+            if (!open)
+                return;
+            this._buildMenu();
+            this._syncFromState();
+        });
+    }
+
+    _buildMenu() {
         const names = configuredLamps();
+        if (names.join() === this._names?.join())
+            return;
+        this._names = names;
+        this._lamps = [];
+        this.menu.removeAll();
         for (const name of names) {
             if (names.length === 1) {
                 this._addLamp(name, this.menu, 'Lamp');
@@ -87,12 +107,6 @@ class LampIndicator extends PanelMenu.Button {
                 this._addLamp(name, sub.menu, 'On');
             }
         }
-
-        // on open, read the last state each daemon saved and move the controls to it
-        this.menu.connect('open-state-changed', (_m, open) => {
-            if (open)
-                this._syncFromState();
-        });
     }
 
     _addLamp(name, menu, switchLabel) {
@@ -149,6 +163,8 @@ class LampIndicator extends PanelMenu.Button {
     }
 
     _setMode(entry, mode) {
+        if (!this._lamps.includes(entry))
+            return;                           // the menu was rebuilt while a slider was waiting
         entry.mode = mode;
         if (entry.temp)
             entry.temp.item.opacity = (mode === 'color') ? 80 : 255;

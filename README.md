@@ -88,7 +88,7 @@ bin/tuya-beacon login kitchen
 sudo bin/tuya-beacon kitchen on         # direct test; then: lamp kitchen on
 ```
 
-After installing, the top-bar menu shows one row per lamp. Each lamp keeps its keys, capture and state in `lamps/<name>/`.
+Updating an older install? Run `sudo ./install.sh` again (`lampd` runs from its own copy), and log out and back in if you use the menu. With two or more lamps, the menu shows one row per lamp. Each lamp keeps its keys, capture and state in `lamps/<name>/`.
 
 **Prefer Claude to do it?** Paste into Claude Code:
 

@@ -44,6 +44,11 @@ def parse_login(args):
     """Parse ``[name] [user code]`` for login."""
     if len(args) > 2:
         sys.exit("Too many arguments. Use: tuya-beacon login [name] [user code]")
+    if len(args) == 1 and args[0] != lamp.DEFAULT_LAMP and not lamp.lamp_exists(args[0]):
+        me = Path(__file__).resolve()
+        sys.exit(f"No lamp named {args[0]!r}.\n"
+                 f"  New lamp? First: sudo {me} capture <name>\n"
+                 f"  Your user code? Run: {me} login {lamp.DEFAULT_LAMP} {args[0]}")
     name = args[0] if args else lamp.DEFAULT_LAMP
     lamp.validate_name(name)
     return name, args[1] if len(args) > 1 else None
@@ -93,7 +98,7 @@ def capture(name, seconds):
     if len(found) < 2:
         sys.exit("Did not hear both OFF and ON. Keep the phone and the lamp close to this PC and retry.")
     lamp.write_json(lamp.lamp_file("capture", name), found)
-    suffix = "" if name == lamp.DEFAULT_LAMP else f" {name}"
+    suffix = lamp.name_suffix(name)
     print(f"Saved. Next, without sudo: {Path(__file__).resolve()} login{suffix}")
 
 
@@ -112,14 +117,14 @@ def save_keys(local_key_text, beacon_key, found, name=lamp.DEFAULT_LAMP):
     lamp.write_json(lamp.lamp_file("keys", name), {"localkey": local_key_text, "beaconkey": beacon_key.hex(),
                                   "dst": node}, private=True)
     print(f"beaconKey recovered and checked on two frames. Lamp node: {node}.")
-    suffix = "" if name == lamp.DEFAULT_LAMP else f" {name}"
+    suffix = lamp.name_suffix(name)
     print(f"Try it: sudo {Path(__file__).resolve()}{suffix} off")
 
 
 def derive(name=None, local_key_text=None):
     name = name or lamp.DEFAULT_LAMP
     lamp.validate_name(name)
-    suffix = "" if name == lamp.DEFAULT_LAMP else f" {name}"
+    suffix = lamp.name_suffix(name)
     found = lamp.read_json(lamp.lamp_file("capture", name))
     if not found:
         sys.exit(f"No capture yet: run `sudo tuya-beacon capture{suffix}` first.")
@@ -190,7 +195,7 @@ def login(name, user_code):
     if not keys:
         sys.exit("Tuya returned no device key for this account. Try the website route: docs/local-key.md")
     found = lamp.read_json(lamp.lamp_file("capture", name))
-    suffix = "" if name == lamp.DEFAULT_LAMP else f" {name}"
+    suffix = lamp.name_suffix(name)
     if found:
         for device_name, _, local_key_text in keys:
             beacon_key = beacon_key_for(local_key_text, found)
@@ -247,9 +252,9 @@ def main(args):
         name, local_key_text = parse_derive(rest)
         derive(name, local_key_text)
     elif cmd == "login":
-        name, user_code = parse_login(rest)
         if os.geteuid() == 0:   # before ensure_sdk: never run the user's venv as root
             sys.exit("Run login without sudo.")
+        name, user_code = parse_login(rest)
         ensure_sdk(args)
         login(name, user_code)
     elif cmd == "sniff":
